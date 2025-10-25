@@ -1,0 +1,87 @@
+# Azure DevOps pipeline for basic Python projects
+# - Installs Python
+# - Installs dependencies if requirements.txt or pyproject.toml exists
+# - Runs pytest if tests are present (publishes JUnit test results)
+# - Runs your app if main.py/app.py/src/main.py exists
+
+trigger:
+  branches:
+    include:
+      - main
+      - master
+  paths:
+    include:
+      - '**/*.py'
+      - 'requirements.txt'
+      - 'pyproject.toml'
+      - 'azure-pipelines.yml'
+
+pr:
+  branches:
+    include:
+      - '*'
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+variables:
+  pythonVersion: '3.11'
+
+stages:
+- stage: BuildAndTest
+  displayName: 'Build, test, and run'
+  jobs:
+  - job: PythonJob
+    displayName: 'Python CI'
+    steps:
+    - checkout: self
+      fetchDepth: 0
+
+    - task: UsePythonVersion@0
+      displayName: 'Set up Python $(pythonVersion)'
+      inputs:
+        versionSpec: '$(pythonVersion)'
+        addToPath: true
+        architecture: 'x64'
+
+    - script: |
+        python -m pip install --upgrade pip
+        if [ -f requirements.txt ]; then
+          pip install -r requirements.txt
+        fi
+        if [ -f pyproject.toml ] && grep -q "^\[project\]" pyproject.toml; then
+          pip install .
+        fi
+      displayName: 'Install dependencies'
+
+    - script: |
+        set -e
+        if [ -d tests ] || ls -1 test_*.py 2>/dev/null | grep -q .; then
+          python -m pip install pytest
+          mkdir -p test-results
+          pytest -q --maxfail=1 --disable-warnings --junitxml=test-results/junit.xml
+        else
+          echo "No tests found, skipping pytest."
+        fi
+      displayName: 'Run tests (if present)'
+
+    - task: PublishTestResults@2
+      displayName: 'Publish test results'
+      condition: and(succeededOrFailed(), exists('test-results/junit.xml'))
+      inputs:
+        testResultsFormat: 'JUnit'
+        testResultsFiles: 'test-results/junit.xml'
+        testRunTitle: 'PyTest Results'
+
+    - script: |
+        set -e
+        if [ -f main.py ]; then
+          python main.py
+        elif [ -f app.py ]; then
+          python app.py
+        elif [ -f src/main.py ]; then
+          python src/main.py
+        else
+          echo "No entrypoint found (main.py/app.py/src/main.py); skipping run."
+        fi
+      displayName: 'Run application (if present)'
