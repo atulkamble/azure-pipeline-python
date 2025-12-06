@@ -59,6 +59,7 @@ stages:
         if [ -d tests ] || ls -1 test_*.py 2>/dev/null | grep -q .; then
           python -m pip install pytest
           mkdir -p test-results
+          export PYTHONPATH="${PYTHONPATH}:$(pwd)"
           pytest -q --maxfail=1 --disable-warnings --junitxml=test-results/junit.xml
         else
           echo "No tests found, skipping pytest."
